@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DuckDB SQL Agent: ask a database in plain English</title>
+  <meta name="description" content="Ask questions in plain English. An LLM writes the SQL, every query is checked before it runs, and failed queries are repaired. Live demo on the TPC-H sample database.">
+  <meta name="theme-color" content="#0e100f">
+  <link rel="preload" href="fonts/schibsted-grotesk-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e100f'/%3E%3Crect x='9' y='9' width='14' height='14' rx='3' fill='%238fcfb3'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="bar">
+    <a class="mark" href="./"><span class="tick" aria-hidden="true"></span>duckdb-sql-agent</a>
+    <a class="bar-link" href="https://github.com/Peduro/duckdb-sql-agent">Source<span aria-hidden="true"> ↗</span></a>
+  </header>
+
+  <main class="wrap">
+    <section class="intro">
+      <p class="eyebrow"><span class="pulse" aria-hidden="true"></span>Live demo</p>
+      <h1>Ask a database in <em>plain English.</em></h1>
+      <p class="lede">
+        A language model writes the SQL. Every query is parsed and checked before it runs: one read-only
+        <code>SELECT</code>, known tables only, a row cap and a timeout. If a query fails, the error goes
+        back to the model to fix. The data is the TPC-H sample: orders, customers, suppliers and parts.
+      </p>
+      <dl class="stats">
+        <div><dt>97.6%</dt><dd>correct on 41 test questions</dd></div>
+        <div><dt>3/3</dt><dd>unanswerable ones declined</dd></div>
+        <div><dt>1.8s</dt><dd>median time to a result</dd></div>
+      </dl>
+    </section>
+
+    <section class="ask" aria-label="Ask a question">
+      <form id="ask-form" novalidate>
+        <label for="q" class="label">Your question</label>
+        <div class="field">
+          <textarea id="q" name="q" rows="2" maxlength="300" required
+            placeholder="e.g. Which 5 customers spent the most in 1997?"></textarea>
+          <div class="field-foot">
+            <span id="count" class="count">0/300</span>
+            <button id="go" type="submit" class="btn">Ask</button>
+          </div>
+        </div>
+      </form>
+      <p class="label" id="try-label">Or try one of these</p>
+      <ul class="chips" aria-labelledby="try-label">
+        <li><button type="button" class="chip">Which 5 nations brought in the most revenue from orders placed in 1995?</button></li>
+        <li><button type="button" class="chip">How has yearly revenue changed, based on order date?</button></li>
+        <li><button type="button" class="chip">What percentage of line items were returned, for each ship mode?</button></li>
+        <li><button type="button" class="chip">Which 3 suppliers made the most profit in 1997?</button></li>
+        <li><button type="button" class="chip">How many customers have never placed an order?</button></li>
+        <li><button type="button" class="chip">What is the average age of our customers?</button></li>
+      </ul>
+    </section>
+
+    <section id="out" class="out" aria-live="polite" hidden></section>
+
+    <details class="about">
+      <summary>What's in the database?</summary>
+      <p>
+        The standard TPC-H benchmark data at scale factor 0.01, about 87,000 rows in 8 tables:
+        <code>lineitem</code> (60k order lines), <code>orders</code> (15k), <code>customer</code>,
+        <code>part</code>, <code>partsupp</code>, <code>supplier</code>, <code>nation</code> and
+        <code>region</code>. Orders run from 1992 to 1998. Revenue is defined as
+        <code>extendedprice × (1 − discount)</code>. There are no people's ages, emails or web traffic,
+        so questions about those should be declined rather than guessed.
+      </p>
+      <p>
+        Limits on this demo: questions up to 300 characters, 8 a minute per visitor, and it runs on a free
+        model quota, so it may occasionally ask you to wait a minute.
+      </p>
+    </details>
+  </main>
+
+  <footer class="foot">
+    <span>Built by M S Balaji</span>
+    <a href="https://github.com/Peduro/duckdb-sql-agent">GitHub</a>
+    <a href="https://invenx.vercel.app">invenx.vercel.app</a>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
