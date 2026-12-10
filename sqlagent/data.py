@@ -11,6 +11,19 @@ import tempfile
 import duckdb
 
 
+def open_for_build(path: str, ext_dir: str | None = None, quiet: bool = False) -> duckdb.DuckDBPyConnection:
+    """Opens a writable connection for generating data. The progress bar is a per-connection setting in
+    DuckDB 2.x, so it's switched off with SET rather than passed in the connect config (which rejects it)."""
+    config = {}
+    if ext_dir:
+        os.makedirs(ext_dir, exist_ok=True)
+        config.update(home_directory=ext_dir, extension_directory=ext_dir)
+    con = duckdb.connect(path, config=config)
+    if quiet:
+        con.execute("SET enable_progress_bar = false")
+    return con
+
+
 def build_tpch(path: str, scale: float = 0.01, ext_dir: str | None = None, quiet: bool = False) -> None:
     """Generates TPC-H into `path`. Builds into a temp file first and swaps it in, so a reader never sees
     a half-written database. `ext_dir` is for hosts where the home directory isn't writable."""
@@ -18,11 +31,7 @@ def build_tpch(path: str, scale: float = 0.01, ext_dir: str | None = None, quiet
     tmp = f"{path}.{os.getpid()}.tmp"
     if os.path.exists(tmp):
         os.remove(tmp)
-    config = {"enable_progress_bar": False} if quiet else {}
-    if ext_dir:
-        os.makedirs(ext_dir, exist_ok=True)
-        config.update(home_directory=ext_dir, extension_directory=ext_dir)
-    con = duckdb.connect(tmp, config=config)
+    con = open_for_build(tmp, ext_dir=ext_dir, quiet=quiet)
     try:
         con.execute("INSTALL tpch")
         con.execute("LOAD tpch")
