@@ -40,6 +40,7 @@ class AgentResult:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_ms: float = 0.0
+    wait_ms: float = 0.0  # part of latency_ms spent waiting on the model's rate limit
 
     @property
     def repaired(self) -> bool:
@@ -134,6 +135,7 @@ class SQLAgent:
         result.llm_calls += 1
         result.prompt_tokens += c.prompt_tokens
         result.completion_tokens += c.completion_tokens
+        result.wait_ms += c.waited_s * 1000
         return c.text
 
     def _answer(self, result: AgentResult) -> str:

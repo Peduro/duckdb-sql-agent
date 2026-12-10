@@ -1,9 +1,9 @@
+# Runtime dependencies for the agent, the API and the demo page (this is what Vercel installs).
+# Keep in sync with [project].dependencies in pyproject.toml (a test checks this).
 duckdb>=1.1
 sqlglot>=25.0
 httpx>=0.27
 fastapi>=0.110
-uvicorn[standard]>=0.29
-streamlit>=1.35
-pandas>=2.2
+uvicorn>=0.29
 pyyaml>=6.0
 python-dotenv>=1.0

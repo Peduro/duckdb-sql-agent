@@ -19,3 +19,16 @@ jobs:
       - run: ruff check .
       # tests use an in-memory database and a scripted model: no API key, no network
       - run: pytest
+
+  # the deployed function only gets requirements.txt: make sure the entry point imports with just that
+  runtime-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -c "import index; print(sorted(r.path for r in index.app.routes))"

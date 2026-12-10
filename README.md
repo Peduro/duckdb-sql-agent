@@ -3,6 +3,9 @@
 Ask a question about a database in plain English and get back a checked, read-only SQL query, the
 result, a chart when it makes sense, and a one-line answer.
 
+**Live demo: https://duckdb-sql-agent.vercel.app** (runs on a free model quota, so it's limited to 8
+questions a minute per visitor and may occasionally ask you to wait a minute).
+
 ```
 $ python -m sqlagent "Which 5 nations brought in the most revenue from orders placed in 1995?"
 -- attempt 1: ok
@@ -22,7 +25,7 @@ of the schema, its SQL is parsed and checked before anything runs, the database 
 write or read files, failed queries get one or two chances to fix themselves using the real error
 message, and there's an eval set that measures how often the answer is actually right.
 
-![Streamlit app](docs/demo.png)
+![Web demo](docs/web-demo.png)
 
 ## Results
 
@@ -133,11 +136,15 @@ Python 3.10+.
 ```bash
 python -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt  # everything; see below for smaller installs
 
 python -m sqlagent.data              # builds data/tpch.duckdb (TPC-H, scale factor 0.01)
 cp .env.example .env                 # then add a free Groq key: https://console.groq.com/keys
 ```
+
+The dependencies are split so the deployed API stays small: `requirements.txt` is the agent, the API and
+the web page; `requirements-app.txt` adds Streamlit and pandas; `requirements-dev.txt` adds pytest and
+ruff on top of both.
 
 Ask from the command line:
 
@@ -145,7 +152,7 @@ Ask from the command line:
 python -m sqlagent "What percentage of line items were returned, for each ship mode?"
 ```
 
-Run the API:
+Run the API and the web demo (http://localhost:8000):
 
 ```bash
 uvicorn api.main:app --reload
@@ -154,9 +161,16 @@ curl -X POST localhost:8000/ask -H "content-type: application/json" \
 ```
 
 `GET /health`, `GET /schema` (the schema card) and `POST /ask` (`question`, `explain`) are documented at
-`/docs`.
+`/docs`. The page at `/` is plain HTML, CSS and JavaScript in `web/`, with no build step. If the database
+file is missing, the API builds it on the first question.
 
-Run the app:
+Public-demo limits, all in `api/main.py`: questions up to 300 characters, 8 questions a minute per client
+address (in memory, per instance, so best effort), and at most 2 questions running at once so a burst
+doesn't burn through the model's rate limit. `SQLAGENT_RATE_LIMIT` and `SQLAGENT_MAX_CONCURRENT` change
+the last two.
+
+Run the Streamlit app (needs `requirements-app.txt`; it adds an Evaluation tab,
+[screenshot](docs/demo.png)):
 
 ```bash
 streamlit run app/streamlit_app.py
@@ -174,6 +188,16 @@ python evals/run_eval.py --ids m07,h02 --sleep 2  # a few questions, not saved
 Settings come from environment variables (see `.env.example`): `SQLAGENT_MODEL`, `SQLAGENT_DB`,
 `SQLAGENT_MAX_ATTEMPTS`, `SQLAGENT_ROW_LIMIT`, `SQLAGENT_TIMEOUT`.
 
+## Deploying (Vercel)
+
+`index.py` at the repo root exposes the FastAPI app, which Vercel detects with no config. Import the
+repo, keep the root directory as `./`, and set one environment variable, `GROQ_API_KEY`. Vercel installs
+`requirements.txt` (runtime only, no Streamlit or pandas).
+
+The project folder is read-only on Vercel and the database file isn't in the repo, so on a fresh
+instance the first question builds TPC-H in `/tmp` (DuckDB's tpch extension, a few seconds) and then
+opens it read-only with the same safeguards as locally. Later questions on that instance reuse it.
+
 ## Layout
 
 ```
@@ -187,8 +211,10 @@ sqlagent/
   llm.py          Groq client (OpenAI-compatible) and a scripted model for tests
   evaluation.py   result comparison used by the eval
   charts.py       picks a line/bar chart from the result shape
-  data.py         builds the TPC-H sample database
-api/main.py       FastAPI service
+  data.py         builds the TPC-H sample database (and rebuilds it on a fresh server)
+api/main.py       FastAPI service, abuse limits, serves web/
+web/              the demo page: HTML, CSS, JS, self-hosted fonts
+index.py          entry point for Vercel
 app/              Streamlit app
 evals/            question set, runner, saved results
 tests/            pytest suite (no network, no API key)
@@ -213,7 +239,11 @@ tests/            pytest suite (no network, no API key)
   over two columns; without the definition the model guesses `o_totalprice`, which is a different
   number. Keeping this outside the code means the people who own the data can maintain it.
 - **Trade-off: a bigger prompt.** The whole schema card goes in every request (roughly 1.2k tokens for
-  TPC-H; a whole question averages about 2k tokens including the model's reasoning). That's fine for 8 tables. For hundreds of tables you'd retrieve the relevant tables first.
+  TPC-H; a whole question averages about 2k tokens including the model's reasoning). That's fine for 8
+  tables. For hundreds of tables you'd retrieve the relevant tables first.
+- **Why a plain HTML page for the demo.** Streamlit is good for exploring locally, but it's a heavy
+  server to host and slow to load on a phone. The public page is three small static files that call the
+  same `/ask` endpoint, so the deployed function only carries the agent and FastAPI.
 
 ## Limitations and next steps
 

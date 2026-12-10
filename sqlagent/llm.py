@@ -19,6 +19,7 @@ class Completion:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_ms: float = 0.0
+    waited_s: float = 0.0  # part of latency_ms spent backing off on rate limits
 
 
 class LLM(Protocol):
@@ -33,11 +34,13 @@ class LLMError(RuntimeError):
 
 class GroqLLM:
     def __init__(self, api_key: str, model: str = "openai/gpt-oss-120b", timeout_s: float = 60.0,
-                 max_retries: int = 6):
+                 max_retries: int = 6, max_wait_s: float | None = None):
         if not api_key:
             raise LLMError("GROQ_API_KEY is not set (copy .env.example to .env and add a key)")
         self.model = model
         self.max_retries = max_retries
+        # per call: give up instead of backing off longer than this (the public API sets it; evals don't)
+        self.max_wait_s = max_wait_s
         self.waited_s = 0.0  # total time spent backing off on rate limits (the eval subtracts it)
         self._client = httpx.Client(timeout=timeout_s, headers={"Authorization": f"Bearer {api_key}"})
 
@@ -49,19 +52,22 @@ class GroqLLM:
         elif self.model.startswith("qwen/"):
             body["reasoning_format"] = "hidden"  # keep <think> text out of the reply
         start = time.perf_counter()
+        waited = 0.0
         for attempt in range(self.max_retries + 1):
             try:
                 r = self._client.post(GROQ_URL, json=body)
             except httpx.HTTPError as e:
-                if attempt == self.max_retries:
+                delay = 2 ** attempt
+                if attempt == self.max_retries or self._over_budget(waited, delay):
                     raise LLMError(f"network error: {e}") from e
-                self._wait(2 ** attempt)
+                waited += self._wait(delay)
                 continue
             if r.status_code == 429 or r.status_code >= 500:
-                if attempt == self.max_retries:
+                delay = _retry_after(r) or min(2 ** attempt, 30)
+                if attempt == self.max_retries or self._over_budget(waited, delay):
                     kind = "rate limit reached" if r.status_code == 429 else "server error"
                     raise LLMError(f"Groq {kind} ({r.status_code}), try again in a minute")
-                self._wait(_retry_after(r) or min(2 ** attempt, 30))
+                waited += self._wait(delay)
                 continue
             if r.status_code != 200:
                 raise LLMError(f"Groq returned {r.status_code}: {_error_message(r)}")
@@ -72,12 +78,17 @@ class GroqLLM:
                 prompt_tokens=usage.get("prompt_tokens", 0),
                 completion_tokens=usage.get("completion_tokens", 0),
                 latency_ms=(time.perf_counter() - start) * 1000,
+                waited_s=waited,
             )
         raise LLMError("unreachable")
 
-    def _wait(self, seconds: float) -> None:
+    def _over_budget(self, waited: float, delay: float) -> bool:
+        return self.max_wait_s is not None and waited + delay > self.max_wait_s
+
+    def _wait(self, seconds: float) -> float:
         self.waited_s += seconds
         time.sleep(seconds)
+        return seconds
 
 
 def _error_message(r: httpx.Response) -> str:

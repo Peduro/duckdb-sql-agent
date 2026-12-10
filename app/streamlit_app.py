@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from sqlagent.agent import SQLAgent  # noqa: E402
 from sqlagent.config import Settings  # noqa: E402
+from sqlagent.data import ensure_tpch  # noqa: E402
 from sqlagent.db import Database  # noqa: E402
 from sqlagent.llm import GroqLLM, LLMError  # noqa: E402
 
@@ -36,7 +37,8 @@ st.set_page_config(page_title="duckdb-sql-agent", layout="wide")
 def get_agent(model: str) -> SQLAgent:
     settings = Settings()
     db_path = settings.db_path if Path(settings.db_path).is_absolute() else str(ROOT / settings.db_path)
-    return SQLAgent(Database(db_path), GroqLLM(settings.groq_api_key, model=model), settings)
+    llm = GroqLLM(settings.groq_api_key, model=model)
+    return SQLAgent(Database(ensure_tpch(db_path)), llm, settings)
 
 
 def show_result(res) -> None:

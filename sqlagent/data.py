@@ -6,15 +6,23 @@
 
 import argparse
 import os
+import tempfile
 
 import duckdb
 
 
-def build_tpch(path: str, scale: float = 0.01) -> None:
+def build_tpch(path: str, scale: float = 0.01, ext_dir: str | None = None, quiet: bool = False) -> None:
+    """Generates TPC-H into `path`. Builds into a temp file first and swaps it in, so a reader never sees
+    a half-written database. `ext_dir` is for hosts where the home directory isn't writable."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    if os.path.exists(path):
-        os.remove(path)
-    con = duckdb.connect(path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    config = {"enable_progress_bar": False} if quiet else {}
+    if ext_dir:
+        os.makedirs(ext_dir, exist_ok=True)
+        config.update(home_directory=ext_dir, extension_directory=ext_dir)
+    con = duckdb.connect(tmp, config=config)
     try:
         con.execute("INSTALL tpch")
         con.execute("LOAD tpch")
@@ -23,10 +31,33 @@ def build_tpch(path: str, scale: float = 0.01) -> None:
             t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
             for (t,) in con.execute("SHOW TABLES").fetchall()
         }
+        con.execute("CHECKPOINT")
     finally:
         con.close()
-    for table, n in sorted(counts.items()):
-        print(f"{table:<10} {n:>8,}")
+    os.replace(tmp, path)
+    if not quiet:
+        for table, n in sorted(counts.items()):
+            print(f"{table:<10} {n:>8,}")
+
+
+def ensure_tpch(path: str) -> str:
+    """Returns a path to a ready database, building one if needed.
+
+    Locally that's `path` (normally data/tpch.duckdb). On a serverless host the project folder is
+    read-only and starts empty, so the database is built once per instance in the temp directory instead
+    (about two seconds for scale 0.01)."""
+    if os.path.exists(path):
+        return path
+    fallback = os.path.join(tempfile.gettempdir(), "sqlagent", "tpch.duckdb")
+    if os.path.exists(fallback):
+        return fallback
+    try:
+        build_tpch(path, quiet=True)
+        return path
+    except (OSError, duckdb.Error):
+        pass
+    build_tpch(fallback, ext_dir=os.path.join(tempfile.gettempdir(), "sqlagent", "duckdb"), quiet=True)
+    return fallback
 
 
 def main() -> None:

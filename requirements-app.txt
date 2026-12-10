@@ -1,0 +1,4 @@
+# The Streamlit app (not needed for the API or the web demo)
+-r requirements.txt
+streamlit>=1.35
+pandas>=2.2
