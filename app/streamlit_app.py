@@ -57,6 +57,8 @@ def show_result(res) -> None:
         st.caption(meta)
         if res.chart:
             chart_df = df.set_index(res.chart["x"])[res.chart["y"]]
+            if pd.api.types.is_integer_dtype(chart_df.index):
+                chart_df.index = chart_df.index.astype(str)  # years: show 1995, not 1,995
             (st.line_chart if res.chart["kind"] == "line" else st.bar_chart)(chart_df, height=280)
         st.dataframe(df, width="stretch", hide_index=True)
 
