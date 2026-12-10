@@ -38,6 +38,7 @@ class GroqLLM:
             raise LLMError("GROQ_API_KEY is not set (copy .env.example to .env and add a key)")
         self.model = model
         self.max_retries = max_retries
+        self.waited_s = 0.0  # total time spent backing off on rate limits (the eval subtracts it)
         self._client = httpx.Client(timeout=timeout_s, headers={"Authorization": f"Bearer {api_key}"})
 
     def complete(self, messages: list[dict]) -> Completion:
@@ -45,6 +46,8 @@ class GroqLLM:
         if self.model.startswith("openai/gpt-oss"):
             body["reasoning_effort"] = "medium"
             body["include_reasoning"] = False
+        elif self.model.startswith("qwen/"):
+            body["reasoning_format"] = "hidden"  # keep <think> text out of the reply
         start = time.perf_counter()
         for attempt in range(self.max_retries + 1):
             try:
@@ -52,14 +55,13 @@ class GroqLLM:
             except httpx.HTTPError as e:
                 if attempt == self.max_retries:
                     raise LLMError(f"network error: {e}") from e
-                time.sleep(2 ** attempt)
+                self._wait(2 ** attempt)
                 continue
             if r.status_code == 429 or r.status_code >= 500:
                 if attempt == self.max_retries:
                     kind = "rate limit reached" if r.status_code == 429 else "server error"
                     raise LLMError(f"Groq {kind} ({r.status_code}), try again in a minute")
-                wait = _retry_after(r) or min(2 ** attempt, 30)
-                time.sleep(wait)
+                self._wait(_retry_after(r) or min(2 ** attempt, 30))
                 continue
             if r.status_code != 200:
                 raise LLMError(f"Groq returned {r.status_code}: {_error_message(r)}")
@@ -72,6 +74,10 @@ class GroqLLM:
                 latency_ms=(time.perf_counter() - start) * 1000,
             )
         raise LLMError("unreachable")
+
+    def _wait(self, seconds: float) -> None:
+        self.waited_s += seconds
+        time.sleep(seconds)
 
 
 def _error_message(r: httpx.Response) -> str:

@@ -41,19 +41,24 @@ def slug(model: str) -> str:
 def score_one(agent: SQLAgent, db: Database, q: dict) -> dict:
     # A rate-limit or network failure says nothing about the model's SQL, so wait and ask again
     # instead of scoring it as a wrong answer.
+    waited_before = getattr(agent.llm, "waited_s", 0.0)
     for wait in (30, 60, 90, None):
         res = agent.ask(q["question"], explain=False)
         if not (res.status == "failed" and str(res.reason).startswith("model error")) or wait is None:
             break
         print(f"        model error, retrying in {wait}s: {res.reason}")
         time.sleep(wait)
+        waited_before = getattr(agent.llm, "waited_s", 0.0)
+    # free-tier rate limits make the client sleep; report latency without those waits
+    waited_ms = (getattr(agent.llm, "waited_s", 0.0) - waited_before) * 1000
     rec = {
         "id": q["id"], "level": q["level"], "question": q["question"], "status": res.status,
         "sql": res.sql, "reason": res.reason, "attempts": len(res.attempts),
         "guard_rejections": sum(1 for a in res.attempts if a.stage == "guard"),
         "execute_errors": sum(1 for a in res.attempts if a.stage == "execute"),
         "llm_calls": res.llm_calls, "tokens": res.prompt_tokens + res.completion_tokens,
-        "latency_ms": round(res.latency_ms),
+        "latency_ms": round(max(res.latency_ms - waited_ms, 0)),
+        "rate_limit_wait_ms": round(waited_ms),
         "model_error": res.status == "failed" and str(res.reason).startswith("model error"),
     }
     if q.get("expect") == "unanswerable":
